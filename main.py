@@ -4,415 +4,361 @@ import networkx as nx
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 import math
-from docx import Document
-from docx.shared import Pt, Cm
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-import os
+
+# ==============================================================================
+# Graph Data (Variant 8)
+# ==============================================================================
+
+# Graph A: Directed (for Dijkstra)
+GRAPH_A_NODES = ['x1', 'x2', 'x3', 'x4', 'x5', 'x6']
+GRAPH_A_EDGES = [
+    ('x1', 'x2', 8), ('x1', 'x3', 3), ('x1', 'x4', 1),
+    ('x2', 'x4', 4), ('x2', 'x5', 10), ('x2', 'x6', 3),
+    ('x3', 'x2', 3), ('x3', 'x6', 8),
+    ('x4', 'x3', 5), ('x4', 'x5', 7),
+    ('x5', 'x3', 6), ('x5', 'x6', 2)
+]
+
+# Graph B: Undirected (for Floyd and MST)
+GRAPH_B_NODES = ['x1', 'x2', 'x3', 'x4', 'x5', 'x6']
+GRAPH_B_EDGES = [
+    ('x1', 'x2', 3), ('x2', 'x3', 6), ('x3', 'x4', 7),
+    ('x4', 'x5', 5), ('x5', 'x6', 4), ('x6', 'x1', 8),
+    ('x1', 'x4', 2), ('x2', 'x5', 5), ('x6', 'x3', 8)
+]
+
+# ==============================================================================
+# Algorithms (Manual implementations as per requirements)
+# ==============================================================================
+
+def dijkstra(nodes, edges, start_node):
+    """
+    Manual implementation of Dijkstra's algorithm.
+    """
+    distances = {node: float('inf') for node in nodes}
+    distances[start_node] = 0
+    predecessors = {node: None for node in nodes}
+    unvisited = set(nodes)
+
+    # Build adjacency list
+    adj = {node: [] for node in nodes}
+    for u, v, w in edges:
+        adj[u].append((v, w))
+
+    while unvisited:
+        # Find the unvisited node with the smallest distance
+        current_node = min(unvisited, key=lambda node: distances[node])
+
+        if distances[current_node] == float('inf'):
+            break # All remaining nodes are unreachable
+
+        unvisited.remove(current_node)
+
+        for neighbor, weight in adj[current_node]:
+            if neighbor in unvisited:
+                new_distance = distances[current_node] + weight
+                if new_distance < distances[neighbor]:
+                    distances[neighbor] = new_distance
+                    predecessors[neighbor] = current_node
+
+    # Reconstruct paths
+    paths = {}
+    for target in nodes:
+        if distances[target] == float('inf'):
+            paths[target] = []
+            continue
+        path = []
+        current = target
+        while current is not None:
+            path.insert(0, current)
+            current = predecessors[current]
+        paths[target] = path
+
+    return distances, paths
+
+def floyd_warshall(nodes, edges):
+    """
+    Manual implementation of Floyd-Warshall algorithm.
+    """
+    dist = {u: {v: float('inf') for v in nodes} for u in nodes}
+    next_node = {u: {v: None for v in nodes} for u in nodes}
+
+    for v in nodes:
+        dist[v][v] = 0
+
+    for u, v, w in edges:
+        # Undirected graph
+        dist[u][v] = w
+        dist[v][u] = w
+        next_node[u][v] = v
+        next_node[v][u] = u
+
+    for k in nodes:
+        for i in nodes:
+            for j in nodes:
+                if dist[i][j] > dist[i][k] + dist[k][j]:
+                    dist[i][j] = dist[i][k] + dist[k][j]
+                    next_node[i][j] = next_node[i][k]
+
+    return dist, next_node
+
+def reconstruct_path_floyd(u, v, next_node):
+    """
+    Reconstruct path for Floyd-Warshall.
+    """
+    if next_node[u][v] is None:
+        return []
+    path = [u]
+    while u != v:
+        u = next_node[u][v]
+        path.append(u)
+    return path
+
+def prim_mst(nodes, edges):
+    """
+    Manual implementation of Prim's algorithm for Minimum Spanning Tree.
+    """
+    adj = {node: [] for node in nodes}
+    for u, v, w in edges:
+        adj[u].append((v, w))
+        adj[v].append((u, w))
+
+    if not nodes:
+        return [], 0
+
+    start_node = nodes[0]
+    visited = {start_node}
+    mst_edges = []
+    total_weight = 0
+
+    while len(visited) < len(nodes):
+        min_edge = None
+        min_weight = float('inf')
+
+        for u in visited:
+            for v, w in adj[u]:
+                if v not in visited and w < min_weight:
+                    min_weight = w
+                    min_edge = (u, v, w)
+
+        if min_edge:
+            u, v, w = min_edge
+            mst_edges.append(min_edge)
+            visited.add(v)
+            total_weight += w
+        else:
+            break
+
+    return mst_edges, total_weight
+
+
+# ==============================================================================
+# GUI and Visualization
+# ==============================================================================
 
 class GraphApp(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Лабораторна робота 1 - Варіант 8")
+        self.title("Варіант 8 - Алгоритми на графах")
         self.geometry("1000x700")
 
-        # Дані графа Варіант 8 (Орієнтований)
-        self.nodes = ['x1', 'x2', 'x3', 'x4', 'x5', 'x6']
-        self.edges_dir = [
-            ('x1', 'x2', 8), ('x1', 'x3', 3), ('x1', 'x4', 1),
-            ('x2', 'x4', 4), ('x2', 'x6', 3),
-            ('x3', 'x2', 5), ('x3', 'x5', 6), ('x3', 'x6', 8),
-            ('x4', 'x3', 10), ('x4', 'x5', 7),
-            ('x5', 'x6', 2)
-        ]
-
-        # Дані графа Варіант 8 (Неорієнтований)
-        self.edges_undir = [
-            ('x1', 'x2', 3), ('x2', 'x3', 6), ('x3', 'x4', 7),
-            ('x4', 'x5', 5), ('x5', 'x6', 4), ('x6', 'x1', 8),
-            ('x1', 'x4', 2), ('x2', 'x5', 5), ('x6', 'x3', 8)
-        ]
-
-        # Змінні для зберігання результатів для звіту
-        self.dijkstra_res = ""
-        self.floyd_res = ""
-        self.mst_res = ""
-
-        self.create_widgets()
-
-    def create_widgets(self):
+        # Create Notebook (Tabs)
         self.notebook = ttk.Notebook(self)
-        self.notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
+        self.notebook.pack(fill='both', expand=True, padx=10, pady=10)
 
-        # Tabs
+        # Initialize Tabs
         self.tab_dijkstra = ttk.Frame(self.notebook)
         self.tab_floyd = ttk.Frame(self.notebook)
         self.tab_mst = ttk.Frame(self.notebook)
-        self.tab_report = ttk.Frame(self.notebook)
 
-        self.notebook.add(self.tab_dijkstra, text="Алгоритм Дейкстри")
-        self.notebook.add(self.tab_floyd, text="Алгоритм Флойда")
-        self.notebook.add(self.tab_mst, text="Мінімальна мережа")
-        self.notebook.add(self.tab_report, text="Генерація звіту")
+        self.notebook.add(self.tab_dijkstra, text="Дейкстра (Завдання а)")
+        self.notebook.add(self.tab_floyd, text="Флойд-Воршелл (Завдання б)")
+        self.notebook.add(self.tab_mst, text="Мінімальне дерево (Завдання в)")
 
+        # Setup each tab
         self.setup_dijkstra_tab()
         self.setup_floyd_tab()
         self.setup_mst_tab()
-        self.setup_report_tab()
-
-    def create_graph_view(self, parent_frame, G, pos, title, edge_labels, highlight_edges=None):
-        fig, ax = plt.subplots(figsize=(5, 4))
-        ax.set_title(title)
-
-        # Малюємо вершини
-        nx.draw_networkx_nodes(G, pos, ax=ax, node_color='lightblue', node_size=500)
-        nx.draw_networkx_labels(G, pos, ax=ax)
-
-        # Малюємо ребра
-        if highlight_edges:
-            normal_edges = [e for e in G.edges() if e not in highlight_edges and (e[1], e[0]) not in highlight_edges]
-            nx.draw_networkx_edges(G, pos, ax=ax, edgelist=normal_edges, edge_color='gray', arrows=isinstance(G, nx.DiGraph))
-            nx.draw_networkx_edges(G, pos, ax=ax, edgelist=highlight_edges, edge_color='red', width=2, arrows=isinstance(G, nx.DiGraph))
-        else:
-            nx.draw_networkx_edges(G, pos, ax=ax, edge_color='gray', arrows=isinstance(G, nx.DiGraph))
-
-        nx.draw_networkx_edge_labels(G, pos, edge_labels=edge_labels, ax=ax)
-
-        canvas = FigureCanvasTkAgg(fig, master=parent_frame)
-        canvas.draw()
-        canvas.get_tk_widget().pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
-
-    # ВЛАСНА РЕАЛІЗАЦІЯ АЛГОРИТМУ ДЕЙКСТРИ
-    def custom_dijkstra(self, start_node):
-        dist = {node: float('inf') for node in self.nodes}
-        dist[start_node] = 0
-        prev = {node: None for node in self.nodes}
-        unvisited = list(self.nodes)
-
-        while unvisited:
-            # Знаходимо вершину з мінімальною відстанню серед невідвіданих
-            current_node = min(unvisited, key=lambda node: dist[node])
-
-            if dist[current_node] == float('inf'):
-                break # Всі інші вершини недосяжні
-
-            unvisited.remove(current_node)
-
-            # Оновлюємо відстані до сусідів
-            for u, v, weight in self.edges_dir:
-                if u == current_node and v in unvisited:
-                    alt = dist[current_node] + weight
-                    if alt < dist[v]:
-                        dist[v] = alt
-                        prev[v] = current_node
-
-        # Відновлюємо шляхи
-        paths = {}
-        for node in self.nodes:
-            if dist[node] == float('inf'):
-                paths[node] = []
-            else:
-                path = []
-                curr = node
-                while curr is not None:
-                    path.insert(0, curr)
-                    curr = prev[curr]
-                paths[node] = path
-
-        return dist, paths
 
     def setup_dijkstra_tab(self):
-        left_frame = ttk.Frame(self.tab_dijkstra)
-        left_frame.pack(side=tk.LEFT, fill=tk.Y, padx=10, pady=10)
+        left_frame = ttk.Frame(self.tab_dijkstra, width=300)
+        left_frame.pack(side='left', fill='y', padx=10, pady=10)
 
-        ttk.Label(left_frame, text="Початкова вершина:").pack(anchor=tk.W)
-        self.start_node_var = tk.StringVar(value='x1')
-        cb = ttk.Combobox(left_frame, textvariable=self.start_node_var, values=self.nodes, state="readonly")
-        cb.pack(fill=tk.X, pady=5)
+        right_frame = ttk.Frame(self.tab_dijkstra)
+        right_frame.pack(side='right', fill='both', expand=True, padx=10, pady=10)
 
-        btn = ttk.Button(left_frame, text="Обчислити Дейкстру", command=self.run_dijkstra)
-        btn.pack(fill=tk.X, pady=10)
+        ttk.Label(left_frame, text="Алгоритм Дейкстри", font=("Arial", 14, "bold")).pack(pady=5)
 
-        self.dijkstra_text = tk.Text(left_frame, width=40, height=25)
-        self.dijkstra_text.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(left_frame, text="Початкова вершина:").pack(anchor='w', pady=(10, 0))
+        self.start_node_var = tk.StringVar(value=GRAPH_A_NODES[0])
+        self.start_node_combo = ttk.Combobox(left_frame, textvariable=self.start_node_var, values=GRAPH_A_NODES, state="readonly")
+        self.start_node_combo.pack(fill='x', pady=5)
 
-        self.dijkstra_canvas_frame = ttk.Frame(self.tab_dijkstra)
-        self.dijkstra_canvas_frame.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
+        btn_run = ttk.Button(left_frame, text="Обчислити", command=self.run_dijkstra)
+        btn_run.pack(fill='x', pady=10)
 
-        self.run_dijkstra()
+        self.dijkstra_result = tk.Text(left_frame, height=20, width=40)
+        self.dijkstra_result.pack(fill='both', expand=True, pady=10)
+
+        # Draw Graph
+        fig, ax = plt.subplots(figsize=(6, 5))
+        G = nx.DiGraph()
+        G.add_nodes_from(GRAPH_A_NODES)
+        G.add_weighted_edges_from(GRAPH_A_EDGES)
+
+        pos = nx.spring_layout(G, seed=42)
+
+        nx.draw(G, pos, ax=ax, with_labels=True, node_color='lightblue', node_size=2000, font_size=12, font_weight='bold', arrows=True)
+        labels = nx.get_edge_attributes(G, 'weight')
+        nx.draw_networkx_edge_labels(G, pos, edge_labels=labels, ax=ax)
+        ax.set_title("Орієнтований граф (Варіант 8)")
+
+        canvas = FigureCanvasTkAgg(fig, master=right_frame)
+        canvas.draw()
+        canvas.get_tk_widget().pack(fill='both', expand=True)
 
     def run_dijkstra(self):
         start = self.start_node_var.get()
-        if not start: return
+        distances, paths = dijkstra(GRAPH_A_NODES, GRAPH_A_EDGES, start)
 
-        # Використовуємо власну реалізацію
-        lengths, paths = self.custom_dijkstra(start)
+        self.dijkstra_result.delete(1.0, tk.END)
+        self.dijkstra_result.insert(tk.END, f"Шляхи від {start}:\n\n")
 
-        G = nx.DiGraph()
-        G.add_weighted_edges_from(self.edges_dir)
-        pos = nx.spring_layout(G, seed=42)
-        edge_labels = nx.get_edge_attributes(G, 'weight')
-
-        self.dijkstra_text.delete('1.0', tk.END)
-        for widget in self.dijkstra_canvas_frame.winfo_children():
-            widget.destroy()
-
-        try:
-            res_str = f"Найкоротші шляхи від {start} (Дейкстра):\n\n"
-            highlight_edges = []
-            for target in self.nodes:
-                if lengths[target] != float('inf'):
-                    path = paths[target]
-                    res_str += f"До {target}: {lengths[target]}\n"
-                    res_str += f"Шлях: {' -> '.join(path)}\n\n"
-                    for i in range(len(path)-1):
-                        highlight_edges.append((path[i], path[i+1]))
-                else:
-                    res_str += f"До {target}: Шляху немає\n\n"
-
-            self.dijkstra_res = res_str
-            self.dijkstra_text.insert(tk.END, res_str)
-            self.create_graph_view(self.dijkstra_canvas_frame, G, pos, "Алгоритм Дейкстри", edge_labels, highlight_edges)
-        except Exception as e:
-            messagebox.showerror("Помилка", str(e))
-
-    # ВЛАСНА РЕАЛІЗАЦІЯ АЛГОРИТМУ ФЛОЙДА-ВОРШЕЛЛА
-    def custom_floyd(self):
-        # Ініціалізація матриці відстаней
-        dist = {u: {v: float('inf') for v in self.nodes} for u in self.nodes}
-        for u in self.nodes:
-            dist[u][u] = 0
-
-        for u, v, weight in self.edges_dir:
-            dist[u][v] = weight
-
-        # Основний цикл Флойда-Воршелла
-        for k in self.nodes:
-            for i in self.nodes:
-                for j in self.nodes:
-                    if dist[i][j] > dist[i][k] + dist[k][j]:
-                        dist[i][j] = dist[i][k] + dist[k][j]
-
-        return dist
+        for node in GRAPH_A_NODES:
+            dist = distances[node]
+            path = paths[node]
+            if dist == float('inf'):
+                self.dijkstra_result.insert(tk.END, f"До {node}: Недосяжно\n")
+            else:
+                p_str = " -> ".join(path)
+                self.dijkstra_result.insert(tk.END, f"До {node}:\nШлях: {p_str}\nДовжина: {dist}\n\n")
 
     def setup_floyd_tab(self):
-        left_frame = ttk.Frame(self.tab_floyd)
-        left_frame.pack(side=tk.LEFT, fill=tk.Y, padx=10, pady=10)
+        left_frame = ttk.Frame(self.tab_floyd, width=300)
+        left_frame.pack(side='left', fill='y', padx=10, pady=10)
 
-        btn = ttk.Button(left_frame, text="Обчислити матрицю Флойда", command=self.run_floyd)
-        btn.pack(fill=tk.X, pady=10)
+        right_frame = ttk.Frame(self.tab_floyd)
+        right_frame.pack(side='right', fill='both', expand=True, padx=10, pady=10)
 
-        self.floyd_text = tk.Text(left_frame, width=40, height=25)
-        self.floyd_text.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(left_frame, text="Алгоритм Флойда-Воршелла", font=("Arial", 14, "bold")).pack(pady=5)
 
-        self.floyd_canvas_frame = ttk.Frame(self.tab_floyd)
-        self.floyd_canvas_frame.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
+        btn_run = ttk.Button(left_frame, text="Обчислити", command=self.run_floyd)
+        btn_run.pack(fill='x', pady=10)
 
-        self.run_floyd()
+        self.floyd_result = tk.Text(left_frame, height=25, width=50)
+        self.floyd_result.pack(fill='both', expand=True, pady=10)
+
+        # Draw Graph
+        fig, ax = plt.subplots(figsize=(6, 5))
+        G = nx.Graph()
+        G.add_nodes_from(GRAPH_B_NODES)
+        G.add_weighted_edges_from(GRAPH_B_EDGES)
+
+        pos = nx.spring_layout(G, seed=42)
+
+        nx.draw(G, pos, ax=ax, with_labels=True, node_color='lightgreen', node_size=2000, font_size=12, font_weight='bold')
+        labels = nx.get_edge_attributes(G, 'weight')
+        nx.draw_networkx_edge_labels(G, pos, edge_labels=labels, ax=ax)
+        ax.set_title("Неорієнтований граф (Варіант 8)")
+
+        canvas = FigureCanvasTkAgg(fig, master=right_frame)
+        canvas.draw()
+        canvas.get_tk_widget().pack(fill='both', expand=True)
 
     def run_floyd(self):
-        # Власна реалізація
-        fw = self.custom_floyd()
+        dist, next_node = floyd_warshall(GRAPH_B_NODES, GRAPH_B_EDGES)
 
-        G = nx.DiGraph()
-        G.add_weighted_edges_from(self.edges_dir)
-        pos = nx.spring_layout(G, seed=42)
-        edge_labels = nx.get_edge_attributes(G, 'weight')
+        self.floyd_result.delete(1.0, tk.END)
+        self.floyd_result.insert(tk.END, "Матриця найкоротших відстаней:\n\n")
 
-        self.floyd_text.delete('1.0', tk.END)
-        for widget in self.floyd_canvas_frame.winfo_children():
-            widget.destroy()
+        # Header
+        self.floyd_result.insert(tk.END, "     " + "   ".join(f"{n:2}" for n in GRAPH_B_NODES) + "\n")
+        self.floyd_result.insert(tk.END, "-" * 35 + "\n")
 
-        try:
-            res_str = "Матриця найкоротших шляхів (Флойд-Воршелл):\n\n   "
-            for n in self.nodes:
-                res_str += f"{n:4}"
-            res_str += "\n"
-
-            for u in self.nodes:
-                res_str += f"{u} "
-                for v in self.nodes:
-                    if fw[u][v] != float('inf'):
-                        res_str += f"{int(fw[u][v]):4}"
-                    else:
-                        res_str += " inf"
-                res_str += "\n"
-
-            self.floyd_res = res_str
-            self.floyd_text.insert(tk.END, res_str)
-            self.create_graph_view(self.floyd_canvas_frame, G, pos, "Граф (Флойд)", edge_labels)
-        except Exception as e:
-            messagebox.showerror("Помилка", str(e))
-
-    # ВЛАСНА РЕАЛІЗАЦІЯ АЛГОРИТМУ КРУСКАЛА
-    def custom_kruskal(self):
-        parent = {node: node for node in self.nodes}
-        rank = {node: 0 for node in self.nodes}
-
-        def find(node):
-            if parent[node] != node:
-                parent[node] = find(parent[node])
-            return parent[node]
-
-        def union(node1, node2):
-            root1 = find(node1)
-            root2 = find(node2)
-            if root1 != root2:
-                if rank[root1] > rank[root2]:
-                    parent[root2] = root1
+        # Rows
+        for u in GRAPH_B_NODES:
+            row_str = f"{u} | "
+            for v in GRAPH_B_NODES:
+                d = dist[u][v]
+                if d == float('inf'):
+                    row_str += "INF "
                 else:
-                    parent[root1] = root2
-                    if rank[root1] == rank[root2]:
-                        rank[root2] += 1
+                    row_str += f"{d:2}  "
+            self.floyd_result.insert(tk.END, row_str + "\n")
 
-        mst_edges = []
-        # Сортуємо ребра за вагою
-        sorted_edges = sorted(self.edges_undir, key=lambda item: item[2])
-
-        for u, v, weight in sorted_edges:
-            if find(u) != find(v):
-                union(u, v)
-                mst_edges.append((u, v, weight))
-
-        return mst_edges
+        self.floyd_result.insert(tk.END, "\nПриклад шляхів (від x1):\n")
+        for v in GRAPH_B_NODES:
+            if v != 'x1':
+                path = reconstruct_path_floyd('x1', v, next_node)
+                p_str = " -> ".join(path)
+                self.floyd_result.insert(tk.END, f"x1 до {v}: {p_str} (вага: {dist['x1'][v]})\n")
 
     def setup_mst_tab(self):
-        left_frame = ttk.Frame(self.tab_mst)
-        left_frame.pack(side=tk.LEFT, fill=tk.Y, padx=10, pady=10)
+        left_frame = ttk.Frame(self.tab_mst, width=300)
+        left_frame.pack(side='left', fill='y', padx=10, pady=10)
 
-        btn = ttk.Button(left_frame, text="Знайти мінімальне кістякове дерево", command=self.run_mst)
-        btn.pack(fill=tk.X, pady=10)
+        self.right_frame_mst = ttk.Frame(self.tab_mst)
+        self.right_frame_mst.pack(side='right', fill='both', expand=True, padx=10, pady=10)
 
-        self.mst_text = tk.Text(left_frame, width=40, height=25)
-        self.mst_text.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(left_frame, text="Мінімальне кістякове дерево\n(Алгоритм Пріма)", font=("Arial", 14, "bold"), justify=tk.CENTER).pack(pady=5)
 
-        self.mst_canvas_frame = ttk.Frame(self.tab_mst)
-        self.mst_canvas_frame.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
+        btn_run = ttk.Button(left_frame, text="Побудувати MST", command=self.run_mst)
+        btn_run.pack(fill='x', pady=10)
 
-        self.run_mst()
+        self.mst_result = tk.Text(left_frame, height=20, width=40)
+        self.mst_result.pack(fill='both', expand=True, pady=10)
 
-    def run_mst(self):
-        # Власна реалізація Крускала
-        mst_edges = self.custom_kruskal()
+        # Initial draw of Graph B
+        self.draw_mst_graph([], 0)
 
-        G = nx.Graph()
-        G.add_weighted_edges_from(self.edges_undir)
-        pos = nx.circular_layout(G)
-        edge_labels = nx.get_edge_attributes(G, 'weight')
-
-        self.mst_text.delete('1.0', tk.END)
-        for widget in self.mst_canvas_frame.winfo_children():
+    def draw_mst_graph(self, mst_edges, total_weight):
+        # Clear previous drawing
+        for widget in self.right_frame_mst.winfo_children():
             widget.destroy()
 
-        try:
-            total_weight = sum(weight for _, _, weight in mst_edges)
+        fig, ax = plt.subplots(figsize=(6, 5))
+        G = nx.Graph()
+        G.add_nodes_from(GRAPH_B_NODES)
+        G.add_weighted_edges_from(GRAPH_B_EDGES)
 
-            res_str = "Мінімальне кістякове дерево (Крускал):\n\nРебра:\n"
-            highlight_edges = []
-            for u, v, weight in mst_edges:
-                res_str += f"{u} - {v}: {weight}\n"
-                highlight_edges.append((u, v))
+        pos = nx.spring_layout(G, seed=42)
 
-            res_str += f"\nЗагальна вага (довжина мережі): {total_weight}"
-            self.mst_res = res_str
-            self.mst_text.insert(tk.END, res_str)
+        # Draw all edges lightly
+        nx.draw_networkx_edges(G, pos, ax=ax, alpha=0.2)
+        nx.draw_networkx_nodes(G, pos, ax=ax, node_color='lightcoral', node_size=2000)
+        nx.draw_networkx_labels(G, pos, ax=ax, font_size=12, font_weight='bold')
 
-            self.create_graph_view(self.mst_canvas_frame, G, pos, "Мінімальна мережа", edge_labels, highlight_edges)
-        except Exception as e:
-            messagebox.showerror("Помилка", str(e))
+        # Draw MST edges bold and red
+        if mst_edges:
+            mst_G = nx.Graph()
+            mst_G.add_nodes_from(GRAPH_B_NODES)
+            mst_G.add_weighted_edges_from(mst_edges)
+            nx.draw_networkx_edges(mst_G, pos, ax=ax, edge_color='red', width=2.5)
+            labels = nx.get_edge_attributes(mst_G, 'weight')
+            nx.draw_networkx_edge_labels(mst_G, pos, edge_labels=labels, ax=ax, font_color='red')
+            ax.set_title(f"Мережа мінімальної довжини (Вага: {total_weight})")
+        else:
+            labels = nx.get_edge_attributes(G, 'weight')
+            nx.draw_networkx_edge_labels(G, pos, edge_labels=labels, ax=ax)
+            ax.set_title("Початковий граф")
 
-    def setup_report_tab(self):
-        frame = ttk.Frame(self.tab_report)
-        frame.pack(expand=True, fill=tk.BOTH, padx=20, pady=20)
+        canvas = FigureCanvasTkAgg(fig, master=self.right_frame_mst)
+        canvas.draw()
+        canvas.get_tk_widget().pack(fill='both', expand=True)
 
-        ttk.Label(frame, text="Генерація звіту в форматі DOCX", font=('Helvetica', 14, 'bold')).pack(pady=10)
-        ttk.Label(frame, text="Звіт буде згенеровано на основі поточних результатів алгоритмів,\nщо відображаються на інших вкладках.", justify=tk.CENTER).pack(pady=10)
+    def run_mst(self):
+        mst_edges, total_weight = prim_mst(GRAPH_B_NODES, GRAPH_B_EDGES)
 
-        btn = ttk.Button(frame, text="Згенерувати Zvit.docx", command=self.generate_report)
-        btn.pack(pady=20, ipadx=10, ipady=10)
+        self.mst_result.delete(1.0, tk.END)
+        self.mst_result.insert(tk.END, "Ребра мінімального дерева:\n\n")
 
-        self.report_status = ttk.Label(frame, text="", foreground="green")
-        self.report_status.pack(pady=10)
+        for u, v, w in mst_edges:
+            self.mst_result.insert(tk.END, f"{u} - {v} : {w}\n")
 
-    def generate_report(self):
-        try:
-            doc = Document()
+        self.mst_result.insert(tk.END, f"\nЗагальна довжина: {total_weight}\n")
 
-            sections = doc.sections
-            for section in sections:
-                section.top_margin = Cm(2.0)
-                section.bottom_margin = Cm(2.0)
-                section.left_margin = Cm(2.5)
-                section.right_margin = Cm(1.5)
-
-            style = doc.styles['Normal']
-            font = style.font
-            font.name = 'Times New Roman'
-            font.size = Pt(14)
-            paragraph_format = style.paragraph_format
-            paragraph_format.line_spacing = 1.5
-            paragraph_format.first_line_indent = Cm(1.25)
-            paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-
-            def add_centered_paragraph(doc, text, bold=False):
-                p = doc.add_paragraph()
-                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p.paragraph_format.first_line_indent = Cm(0)
-                run = p.add_run(text)
-                run.bold = bold
-                return p
-
-            add_centered_paragraph(doc, "МІНІСТЕРСТВО ОСВІТИ І НАУКИ УКРАЇНИ")
-            add_centered_paragraph(doc, "НАЦІОНАЛЬНИЙ ТУРИСТИЧНИЙ УНІВЕРСИТЕТ (УМОВНО)")
-            doc.add_paragraph("\n\n\n\n")
-            add_centered_paragraph(doc, "ЗВІТ\nЗ лабораторної роботи №1\nз дисципліни: «Алгоритми та структури даних»", bold=True)
-            add_centered_paragraph(doc, "Тема: «Пошук найкоротших шляхів у графах. Алгоритми Дейкстри та Флойда»")
-            doc.add_paragraph("\n\n\n\n")
-
-            p = doc.add_paragraph()
-            p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-            p.paragraph_format.first_line_indent = Cm(0)
-            p.add_run("Виконав(ла): ст. гр. ПМ-22\nПІБ студента\nПеревірив: викладач").bold = False
-
-            doc.add_page_break()
-
-            doc.add_heading("МЕТА РОБОТИ", level=1).alignment = WD_ALIGN_PARAGRAPH.CENTER
-            doc.add_paragraph("Ознайомлення з методами розв’язання задач маршрутизації на графах. Набуття практичних навичок пошуку найкоротших шляхів за алгоритмами Дейкстри і Флойда та побудови мінімальної мережі (кістякового дерева).")
-
-            doc.add_heading("ТЕОРЕТИЧНІ ВІДОМОСТІ", level=1).alignment = WD_ALIGN_PARAGRAPH.CENTER
-            doc.add_paragraph("Алгоритм Дейкстри — алгоритм на графах, винайдений нідерландським ученим Едсгером Дейкстрою в 1959 році. Знаходить найкоротший шлях від однієї вершини графа до всіх інших вершин. Працює лише для графів з ребрами невід'ємної ваги.")
-            doc.add_paragraph("Алгоритм Флойда-Воршелла — динамічний алгоритм для знаходження найкоротших шляхів між усіма парами вершин у зваженому орієнтованому графі. Алгоритм використовує матрицю суміжності для поступового покращення шляху.")
-            doc.add_paragraph("Мінімальне кістякове дерево (алгоритми Пріма або Крускала) — підмножина ребер зв'язного зваженого неорієнтованого графа, яка з'єднує всі вершини без утворення циклів, і при цьому загальна вага цих ребер є мінімальною.")
-
-            doc.add_heading("ХІД РОБОТИ", level=1).alignment = WD_ALIGN_PARAGRAPH.CENTER
-            doc.add_paragraph("Завдання для варіанту №8:")
-            doc.add_paragraph("1. Задано орієнтований зважений граф. Знайти найкоротші шляхи від початкової вершини (x1) до всіх інших за алгоритмом Дейкстри.")
-            doc.add_paragraph("2. Знайти матрицю найкоротших шляхів між усіма парами вершин за алгоритмом Флойда.")
-            doc.add_paragraph("3. Задано неорієнтований зважений граф. Знайти мінімальне кістякове дерево.")
-
-            doc.add_paragraph("Програмна реалізація виконана мовою Python. Алгоритми реалізовано власноруч відповідно до теоретичних матеріалів. Для візуалізації використано бібліотеки tkinter та networkx/matplotlib.")
-
-            doc.add_heading("РЕЗУЛЬТАТИ ВИКОНАННЯ", level=1).alignment = WD_ALIGN_PARAGRAPH.CENTER
-
-            doc.add_paragraph("1. Результат роботи алгоритму Дейкстри (динамічний вивід програми):", style='Normal')
-            doc.add_paragraph(self.dijkstra_res if self.dijkstra_res else "Запустіть алгоритм Дейкстри в програмі.")
-
-            doc.add_paragraph("2. Результат роботи алгоритму Флойда (динамічний вивід програми):", style='Normal')
-            p = doc.add_paragraph(self.floyd_res if self.floyd_res else "Запустіть алгоритм Флойда в програмі.")
-            p.style.font.name = 'Courier New' # Для збереження форматування матриці
-
-            doc.add_paragraph("3. Результат побудови мінімальної мережі (динамічний вивід програми):", style='Normal')
-            doc.add_paragraph(self.mst_res if self.mst_res else "Запустіть алгоритм побудови мінімальної мережі в програмі.")
-
-            doc.add_heading("ВИСНОВКИ", level=1).alignment = WD_ALIGN_PARAGRAPH.CENTER
-            doc.add_paragraph("Під час виконання лабораторної роботи було досліджено алгоритми Дейкстри та Флойда для знаходження найкоротших шляхів у графі, а також алгоритм Крускала для пошуку мінімального кістякового дерева. Було розроблено програму мовою Python, яка за допомогою графічного інтерфейсу та засобів візуалізації демонструє роботу вказаних алгоритмів. Реалізація алгоритмів була виконана власноруч згідно з теоретичним матеріалом. Отримані результати підтверджують коректність роботи реалізованих алгоритмів для графа варіанту №8.")
-
-            report_path = os.path.join(os.getcwd(), 'Zvit.docx')
-            doc.save(report_path)
-            self.report_status.config(text=f"Звіт успішно збережено: {report_path}")
-            messagebox.showinfo("Успіх", f"Звіт успішно згенеровано!\n{report_path}")
-        except Exception as e:
-            messagebox.showerror("Помилка при генерації звіту", str(e))
-            self.report_status.config(text="Помилка при генерації звіту.", foreground="red")
+        # Redraw with MST
+        self.draw_mst_graph(mst_edges, total_weight)
 
 
 if __name__ == "__main__":
